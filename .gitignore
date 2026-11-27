@@ -1,0 +1,20 @@
+# 构建产物
+*.o
+*.d
+*.a
+*.elf
+*.bin
+*.hbinpkg
+*.log
+build/
+out/
+
+# 编辑器 / 系统
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# 临时文件
+*.bak
+*~
