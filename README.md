@@ -132,13 +132,13 @@
 
 | 状态 | 改前 | 改后 | 手段 |
 |---|---|---|---|
-| 静默态平均 | 100~200 mA | **2.28 mA** | 上述 7 轮 |
+| 静默态平均（窗口之间） | 100~200 mA | **2.28 mA** | 上述 7 轮；摊进开窗后整机均值 9.47 mA，见 5.2 |
 | 静默态底电流 | 20 mA 级 | **0.3~0.5 mA** | 3V3 断轨 + cfun0 + LPM |
 | 工作态平均（Interval=30 s） | — | **56.3 mA** | GNSS 捕获 + LTE 发射，物理开销 |
 
 ---
 
-## 5. 三个深挖案例
+## 5. 四个深挖案例
 
 ### 5.1 静默态回归：2 mA → 4.5 mA
 
@@ -195,7 +195,28 @@ qosa_task_sleep_sec(1);
 
 ---
 
-### 5.2 静默窗口装不下冷启动
+### 5.2 把时间轴拉长：静默态整体 9.5 mA
+
+前面那些数字都取自"窗口之间"的稳态。把 DMM6500 的 buffer 拉长到 31 分钟，才看到整机在真实时间尺度上的样子——规律得像节拍器：
+
+![静默态 31 分钟整体波形](docs/images/silent-longrun.jpg)
+
+*31 分钟连续记录（Buffer defbuffer1）：Avg +9.47 mA / Min +523.7 µA / Max +103.9 mA / Std +17.68 mA。每约 4 分钟一轮开窗——簇内是 40~48 mA 平台（射频在线、GNSS 捕获）+ 100 mA 尖峰（发射），簇间回落到 0.5 mA 底电流*
+
+两个口径都对，回答的是不同问题：
+
+| 口径 | 实测 | 回答的问题 |
+|---|---|---|
+| 窗口之间的稳态 | 2.28 mA | 优化本身做到了什么，可与模组手册 0.86 / 1.31 mA 对照 |
+| 摊进周期性开窗 | 9.47 mA | 整机真实平均，直接决定续航 |
+
+按每轮开窗约 60 s、周期约 240 s 折算，占空比约 25%，反推簇内平均约 36 mA，与"40 mA 平台 + 100 mA 尖峰"的混合一致：`0.5 + 36 × 0.25 ≈ 9.5 mA`。
+
+**这张图才是整条优化线的验收口径**：底电流决定"不干活时有多省"，开窗占空比决定"干活占多久"，两者乘起来才是能写进规格书的续航数字。只报 2.28 mA 会高估续航，只报 9.47 mA 又看不出优化本身的效果。
+
+---
+
+### 5.3 静默窗口装不下冷启动
 
 产品在静默态不是完全断电，而是**周期性开窗**：到点拉 3V3、开射频、定位、上报、关窗。开窗判据是两个平台可下发参数：
 
@@ -223,7 +244,7 @@ send_data_cnt × Interval ≥ silent_bat_i
 
 ---
 
-### 5.3 工作态寻星高电流段：一个做完又主动回退的方案
+### 5.4 工作态寻星高电流段：一个做完又主动回退的方案
 
 **现象**：工作态（`Interval = 30 s`，不进静默）波形里，每次定位都有一段 70~110 mA 的高电流，占整个周期的大头。
 
@@ -370,13 +391,15 @@ Two parameters do most of the damage if misread: the silent window is `ceil(sile
 
 Round 6 is the one worth reading. The disassembly chain was airtight — `config_get` reads only a local cache, so a read-back proves nothing; the real setter skips when not attached; `config_set` short-circuits when the value is unchanged. The change was still measurably useless. Static analysis can prove code was not reached; it cannot prove that reaching it helps.
 
-## Three deep dives
+## Four deep dives
 
 **1. A 2 mA → 4.5 mA regression.** Two captures on the same device: the baseline shows nine 48 mA pulses in the first 27 s and then a flat 0.5 mA floor (Avg 2.435 mA); the regression shows the *same* pulse height firing continuously for 1 m 47 s (Avg 4.528 mA). Decomposing the average into *floor + pulse × duty cycle* gives 4% vs 8.4% duty, and 4.528 / 2.435 = 1.86 matches the model. The wake-up source was the GNSS task's idle polling, changed from 5 s to 1 s.
 
-**2. A silent window shorter than a cold start.** With `silent_bat_i = Interval = 30 s`, every window closed before convergence: `1x=NULL` reports and an `offline` alarm 35 s later. Not a code bug — a parameter/physics mismatch. Field rule: silent reporting interval ≥ 120 s. I also misread the 0.4 mA dip at the end of each cycle as a GNSS brown-out, purely because the log and the trace were not on a shared time axis.
+**2. The full picture over 31 minutes.** Same device, same silent state, buffer stretched to 31 min: Avg 9.47 mA, Min 0.52 mA, Max 103.9 mA, Std 17.68 mA, with one 100 mA cluster every ~4 minutes. 2.28 mA is the steady state *between* windows; 9.47 mA is what the battery actually sees. Quoting only the first one overstates runtime, quoting only the second hides the optimisation.
 
-**3. A change I implemented and reverted.** Each fix produced a 70–110 mA plateau. I traced the schematic rail by rail and suspended AP3426, BLE and UWB interaction around `qcm_gnss_start()`. Measured gain: under 1 mA, fully masked by acquisition plus LTE transmission. Reverted, because the gain was unmeasurable, the resume path introduced a state coupling with silent mode, and it obscured the real lever — shortening acquisition (AGPS, ephemeris retention, antenna, constellation), not switching off neighbours.
+**3. A silent window shorter than a cold start.** With `silent_bat_i = Interval = 30 s`, every window closed before convergence: `1x=NULL` reports and an `offline` alarm 35 s later. Not a code bug — a parameter/physics mismatch. Field rule: silent reporting interval ≥ 120 s. I also misread the 0.4 mA dip at the end of each cycle as a GNSS brown-out, purely because the log and the trace were not on a shared time axis.
+
+**4. A change I implemented and reverted.** Each fix produced a 70–110 mA plateau. I traced the schematic rail by rail and suspended AP3426, BLE and UWB interaction around `qcm_gnss_start()`. Measured gain: under 1 mA, fully masked by acquisition plus LTE transmission. Reverted, because the gain was unmeasurable, the resume path introduced a state coupling with silent mode, and it obscured the real lever — shortening acquisition (AGPS, ephemeris retention, antenna, constellation), not switching off neighbours.
 
 ## Defects fixed
 
