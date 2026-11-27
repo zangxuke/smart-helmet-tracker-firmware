@@ -42,7 +42,7 @@
 2. **建量化基线** —— 用 Keithley DMM6500（1 s 采样，纯稳压电源供电、USB 与电池都断开）长时间记录整机电流，与串口日志按时间戳对齐，把"平均电流"拆到具体动作上；
 3. **改一处、验一处** —— 每次只动一个变量，用实测判断收益，收益不足就回退，不留在代码里。
 
-结果：静默态从 **100~200 mA** 一路压到 **2.28 mA**（模组手册休眠指标 0.86 mA @PF=64 / 1.31 mA @PF=32），并修掉 10 个现场与结构性问题（第 6 节）。
+结果：静默态从 **100~200 mA** 一路压到 **2.28 mA**（模组手册休眠指标 0.86 mA @PF=64 / 1.31 mA @PF=32），并修掉 13 个现场与结构性问题（第 6 节）。
 
 ---
 
@@ -348,7 +348,7 @@ I own **power and stability** on this product. Features and the task framework w
 
 Working method: understand every task and every load on the 3V3 rail → establish a quantitative baseline with a Keithley DMM6500 (1 s sampling, supply-only, USB and battery disconnected) aligned to serial logs → change one variable at a time → keep it only if the measured gain justifies the added risk.
 
-Result: silent-state current from **100–200 mA** down to **2.28 mA** (module datasheet: 0.86 mA @PF=64, 1.31 mA @PF=32), plus ten field defects fixed.
+Result: silent-state current from **100–200 mA** down to **2.28 mA** (module datasheet: 0.86 mA @PF=64, 1.31 mA @PF=32), plus thirteen field defects fixed.
 
 ## Where the current goes
 
